@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""
+Hash Identifier - Pure Python
+Detects possible hash types based on length, character set, and known prefixes.
+Usage:
+    python hash_identifier.py [hash_string]
+    (without argument, reads from stdin)
+"""
+
+import sys
+import re
+
+class HashIdentifier:
+    """
+    Identify hash algorithms by pattern matching.
+    No command-line tools or external libraries required.
+    """
+
+    def __init__(self):
+        # Patterns ordered from most specific (prefix) to most generic (hex lengths)
+        self.patterns = [
+            # Crypt / bcrypt / etc. with $id$... signatures
+            (r'^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$', ['bcrypt']),
+            (r'^\$5\$(rounds=\d+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{43}$', ['SHA-256 Crypt']),
+            (r'^\$6\$(rounds=\d+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$', ['SHA-512 Crypt']),
+            (r'^\$1\$[./A-Za-z0-9]{1,8}\$[./A-Za-z0-9]{22}$', ['MD5 Crypt']),
+            (r'^\$apr1\$[./A-Za-z0-9]{1,8}\$[./A-Za-z0-9]{22}$', ['Apache MD5 Crypt']),
+            # MySQL (prefix '*')
+            (r'^\*[0-9a-fA-F]{40}$', ['MySQL4.1/5+']),
+            # Traditional DES crypt (13 chars, 2 salt + 11 hash)
+            (r'^[./A-Za-z0-9]{13}$', ['DES Crypt']),
+            # Hex-encoded hashes (various lengths)
+            (r'^[0-9a-fA-F]{128}$', ['SHA-512']),
+            (r'^[0-9a-fA-F]{96}$', ['SHA-384']),
+            (r'^[0-9a-fA-F]{64}$', ['SHA-256']),
+            (r'^[0-9a-fA-F]{56}$', ['SHA-224']),
+            (r'^[0-9a-fA-F]{40}$', ['SHA-1', 'MySQL4.1/5+ (without *)', 'RIPEMD-160']),
+            (r'^[0-9a-fA-F]{32}$', ['MD5', 'NTLM', 'MD4']),
+            (r'^[0-9a-fA-F]{16}$', ['MySQL323', 'DES (half LM)']),
+            (r'^[0-9a-fA-F]{8}$', ['CRC32']),
+            # Base64-like (no hex) for common cryptographic lengths
+            (r'^[A-Za-z0-9+/=]{44}$', ['Base64 SHA-256']),
+            (r'^[A-Za-z0-9+/=]{88}$', ['Base64 SHA-512']),
+        ]
+
+    def identify(self, hash_str: str) -> list:
+        """
+        Return a list of possible hash types for the given string.
+        """
+        if not isinstance(hash_str, str) or not hash_str.strip():
+            return ["Empty or invalid input"]
+
+        hash_str = hash_str.strip()
+        candidates = []
+
+        for pattern, algorithms in self.patterns:
+            if re.fullmatch(pattern, hash_str):
+                candidates.extend(algorithms)
+
+        # Deduplicate while preserving order
+        seen = set()
+        unique = []
+        for algo in candidates:
+            if algo not in seen:
+                seen.add(algo)
+                unique.append(algo)
+
+        return unique if unique else ["Unknown hash type"]
+
+
+def main():
+    identifier = HashIdentifier()
+
+    if len(sys.argv) > 1:
+        # Use all command-line arguments as a single hash (join spaces if any)
+        user_input = " ".join(sys.argv[1:])
+        results = identifier.identify(user_input)
+        print(f"Input: {user_input}")
+        print(f"Possible types: {', '.join(results)}")
+    else:
+        # Read from stdin (useful for piping)
+        print("Enter hash (or Ctrl+D to exit):")
+        for line in sys.stdin:
+            line = line.strip()
+            if line:
+                results = identifier.identify(line)
+                print(f"{line}  ->  {', '.join(results)}")
+            else:
+                break
+
+if __name__ == "__main__":
+    main()
